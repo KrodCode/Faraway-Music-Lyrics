@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07130f">
+  <meta name="description" content="Estudio bilingüe para identificar, traducir y ensayar letras con karaoke.">
+  <title>Faraway — Lyrics Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    .audio-tools { display: grid; gap: 10px; margin-top: 22px; }
+    .audio-tools a { justify-self: start; text-decoration: none; }
+    .audio-tools label, .audio-tools p, #translationStatus { margin: 0; }
+    .audio-tools input { max-width: 100%; }
+    .audio-tools #audioStatus, #translationStatus { color: var(--mint); font-size: 13px; }
+    #translationStatus:not(:empty), #sessionAudio { margin-top: 20px; }
+    #sessionAudio { display: block; width: min(100%, 520px); }
+    .lyric-row [contenteditable]:empty::before { content: 'Por completar'; color: var(--muted); }
+    .primary:disabled, .ghost:disabled { opacity: .55; cursor: wait; }
+    .video-karaoke { padding: 20px 26px 0; }
+    .video-karaoke iframe { display: block; width: min(100%, 560px); min-height: 200px; aspect-ratio: 16 / 9; margin: auto; border: 0; }
+    .video-karaoke p { color: var(--muted); font-size: 13px; text-align: center; }
+    .video-karaoke a { color: var(--mint); }
+    .lyrics-stage .current:has(+ .translation) { overflow-wrap: anywhere; }
+    .lyrics-stage .current.long-line { font-size: clamp(20px, 3vw, 34px); }
+  </style>
+</head>
+<body>
+  <div class="noise" aria-hidden="true"></div>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="Faraway, inicio">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span>FARAWAY</span>
+    </a>
+    <nav aria-label="Navegación principal">
+      <a href="#studio">Studio</a>
+      <a href="#karaoke">Karaoke</a>
+      <a href="#how">Cómo funciona</a>
+    </nav>
+    <button class="ghost small" id="loadDemo">Cargar demo</button>
+  </header>
+
+  <main>
+    <section class="hero" id="studio">
+      <div class="eyebrow"><span class="live-dot"></span> LYRIC INTELLIGENCE / BILINGUAL</div>
+      <h1>Escucha la música.<br><em>Entiende cada palabra.</em></h1>
+      <p class="hero-copy">Identifica una canción, prepara su letra en español e inglés y conviértela en una sesión de karaoke.</p>
+
+      <div class="studio-shell">
+        <div class="input-panel">
+          <div class="mode-tabs" role="tablist" aria-label="Fuente de la letra">
+            <button class="tab active" data-tab="link" role="tab" aria-selected="true">Enlace de YouTube</button>
+            <button class="tab" data-tab="lyrics" role="tab" aria-selected="false">Pegar letra</button>
+          </div>
+
+          <div class="tab-pane active" id="pane-link">
+            <label for="youtubeUrl">Enlace del video</label>
+            <div class="url-row">
+              <span class="youtube-icon" aria-hidden="true">▶</span>
+              <input id="youtubeUrl" type="url" placeholder="https://youtube.com/watch?v=…" autocomplete="off">
+              <button class="clear" id="clearUrl" aria-label="Limpiar enlace">×</button>
+            </div>
+            <div class="audio-tools">
+              <a class="ghost small hidden" id="openVideo" target="_blank" rel="noopener noreferrer">Abrir video en YouTube</a>
+              <label for="timedLyrics">Letra sincronizada opcional (.lrc)</label>
+              <input id="timedLyrics" type="file" accept=".lrc,text/plain">
+              <button class="ghost small" id="useTimedLyrics">Abrir letra sincronizada con YouTube</button>
+              <label for="audioFile">O elige un archivo de audio o video</label>
+              <input id="audioFile" type="file" accept="audio/*,video/*">
+              <p class="legal-note">En Chrome o Edge de escritorio, comparte la pestaña de YouTube con su audio. Reproduce desde el inicio y pulsa «Terminar y transcribir» al final. Usa grabaciones autorizadas.</p>
+              <p id="audioStatus" role="status"></p>
+            </div>
+          </div>
+
+          <div class="tab-pane" id="pane-lyrics">
+            <label for="lyricsInput">Letra autorizada</label>
+            <textarea id="lyricsInput" rows="7" placeholder="Pega aquí la letra que quieras traducir y sincronizar…"></textarea>
+            <div class="textarea-meta"><span id="lineCount">0 líneas</span><span>EN / ES</span></div>
+          </div>
+
+          <div class="settings-row">
+            <div>
+              <label for="sourceLanguage">Idioma de origen</label>
+              <select id="sourceLanguage"><option value="en">English</option><option value="es">Español</option></select>
+            </div>
+          </div>
+
+          <button class="primary" id="analyzeBtn"><span>Capturar audio y transcribir</span><b>↗</b></button>
+          <p class="legal-note">El audio se procesa en tu dispositivo. La primera transcripción descarga el modelo. Revisa las palabras que la música pueda ocultar.</p>
+        </div>
+
+        <aside class="signal-panel" aria-label="Vista previa de señal de audio">
+          <div class="signal-top"><span>INPUT SIGNAL</span><span id="signalState">STANDBY</span></div>
+          <div class="orb" id="orb">
+            <div class="orb-ring ring-one"></div><div class="orb-ring ring-two"></div>
+            <div class="play-core">▶</div>
+          </div>
+          <div class="waveform" aria-hidden="true" id="waveform"></div>
+          <div class="signal-meta"><span>VOCAL<br><b>— dB</b></span><span>BPM<br><b id="bpmValue">—</b></span><span>KEY<br><b id="keyValue">—</b></span></div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="result-section hidden" id="result" aria-live="polite">
+      <div class="result-header">
+        <div>
+          <div class="eyebrow">SESSION / <span id="sessionStatus">READY</span></div>
+          <h2 id="trackName">Untitled track</h2>
+          <p id="trackMeta">Fuente: texto · Borrador bilingüe</p>
+        </div>
+        <div class="result-actions"><button class="ghost" id="translateBtn">Traducir letra</button><button class="ghost" id="editBtn">Editar letra</button><button class="accent" id="startKaraoke">Abrir karaoke <span>→</span></button></div>
+      </div>
+      <p id="translationStatus" role="status"></p>
+      <div class="notice hidden" id="backendNotice"><span>i</span><p>Revisa el borrador generado a partir del audio. Puedes editar ambas columnas.</p></div>
+      <div class="lyrics-grid" id="lyricsGrid"></div>
+    </section>
+
+    <section class="karaoke-section" id="karaoke">
+      <div class="section-heading">
+        <span class="number">02</span>
+        <div><div class="eyebrow">PRACTICE MODE</div><h2>Tu escenario,<br><em>en dos idiomas.</em></h2></div>
+        <p>Ensaya pronunciación, significado y ritmo. Cambia de idioma sin perder el compás.</p>
+      </div>
+
+      <div class="karaoke-player" id="karaokePlayer">
+        <div class="player-top">
+          <div class="now-playing"><span class="album-large">A</span><span><small>NOW PLAYING</small><b id="playerTitle">Sin canción</b></span></div>
+          <div class="language-switch" role="group" aria-label="Idioma del karaoke"><button data-lang="en" class="active">EN</button><button data-lang="dual">EN + ES</button><button data-lang="es">ES</button></div>
+        </div>
+        <div class="video-karaoke hidden" id="videoKaraoke">
+          <div id="videoMount"></div>
+          <p id="videoStatus" role="status"></p>
+          <p><a id="karaokeVideoLink" target="_blank" rel="noopener">Abrir el video en YouTube</a></p>
+          <label for="karaokeAudioFile">Usar un archivo de la misma versión de la canción</label>
+          <input id="karaokeAudioFile" type="file" accept="audio/*,video/*">
+        </div>
+        <audio id="sessionAudio" class="hidden" controls aria-label="Audio de la sesión"></audio>
+        <div class="lyrics-stage" id="lyricsStage">
+          <p class="past">Carga una letra para comenzar</p>
+          <p class="current">Cada línea aparecerá aquí</p>
+          <p class="translation">Each line will appear here</p>
+          <p class="next">y seguirá el ritmo automáticamente</p>
+        </div>
+        <div class="timeline"><span id="currentTime">0:00</span><div class="track"><i id="progressBar"></i></div><span id="totalTime">0:00</span></div>
+        <div class="player-controls">
+          <button class="icon-button" id="restartBtn" aria-label="Volver al inicio">↶</button>
+          <button class="play-button" id="playBtn" aria-label="Reproducir karaoke">▶</button>
+          <button class="icon-button" id="nextBtn" aria-label="Siguiente línea">↦</button>
+          <label>VELOCIDAD <select id="speedSelect"><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select></label>
+        </div>
+      </div>
+    </section>
+
+    <section class="how-section" id="how">
+      <div class="eyebrow">WORKFLOW</div>
+      <h2>Del enlace al ensayo,<br>sin perder la intención.</h2>
+      <div class="steps">
+        <article><span>01</span><b>Identifica</b><p>Añade un enlace o pega una letra con permiso.</p></article>
+        <article><span>02</span><b>Revisa</b><p>Edita el texto y su traducción línea por línea.</p></article>
+        <article><span>03</span><b>Canta</b><p>Practica en inglés, español o vista bilingüe.</p></article>
+      </div>
+    </section>
+  </main>
+
+  <footer><a class="brand" href="#"><span class="brand-mark"><i></i><i></i><i></i><i></i></span><span>FARAWAY</span></a><p>Lyrics are more than words. <em>They are a way in.</em></p><span>© 2026 · PRIVATE BETA</span></footer>
+  <div class="toast" id="toast" role="status"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
