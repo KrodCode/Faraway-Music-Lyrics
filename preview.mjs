@@ -1,17 +1,26 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { extname, join, normalize } from 'node:path';
+import { extname, join } from 'node:path';
 
 const root = join(process.cwd(), 'dist');
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 
 createServer(async (request, response) => {
+  if (!['GET', 'HEAD'].includes(request.method)) {
+    response.writeHead(405, { Allow: 'GET, HEAD' }).end();
+    return;
+  }
   try {
-    const path = normalize(new URL(request.url, 'http://localhost').pathname).replace(/^([.][.][/\\])+/, '');
-    const file = join(root, path === '/' ? 'index.html' : path);
+    const path = new URL(request.url, 'http://localhost').pathname;
+    const name = path === '/' ? 'index.html' : path.slice(1);
+    if (!/^[a-z0-9][a-z0-9._-]*\.(?:html|css|js)$/i.test(name)) {
+      response.writeHead(404).end('Not found');
+      return;
+    }
+    const file = join(root, name);
     const body = await readFile(file);
-    response.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream' });
-    response.end(body);
+    response.writeHead(200, { 'Content-Type': types[extname(file).toLowerCase()], 'X-Content-Type-Options': 'nosniff' });
+    response.end(request.method === 'HEAD' ? undefined : body);
   } catch {
     response.writeHead(404); response.end('Not found');
   }

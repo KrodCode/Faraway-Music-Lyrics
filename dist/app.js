@@ -1,10 +1,13 @@
-import { parseTimedLyrics } from './timed-lyrics.js';
+import { maxLineLength, maxLyricLines, parseTimedLyrics } from './timed-lyrics.js';
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const player = $('#sessionAudio');
 const analyze = $('#analyzeBtn');
 const translateButton = $('#translateBtn');
+const maxAudioBytes = 32 * 1024 * 1024;
+const maxAudioSeconds = 8 * 60;
+const maxLrcBytes = 128 * 1024;
 let capture;
 let busy = false;
 let sourceLanguage = 'en';
@@ -52,14 +55,15 @@ $('#useTimedLyrics').addEventListener('click', async () => {
   const id = videoId($('#youtubeUrl').value);
   const file = $('#timedLyrics').files[0];
   if (!id || !file) { status('Pega un enlace de YouTube y elige un archivo LRC.'); return; }
+  if (file.size > maxLrcBytes) { status('El archivo LRC debe pesar 128 KB o menos.'); return; }
   const language = $('#sourceLanguage').value;
   busy = true;
   updateControls();
   let rows;
   try {
     rows = parseTimedLyrics(await file.text(), language);
-  } catch {
-    status('No se pudo leer el archivo LRC.');
+  } catch (error) {
+    status(error.message || 'No se pudo leer el archivo LRC.');
     return;
   } finally {
     busy = false;
@@ -77,8 +81,8 @@ $('#useTimedLyrics').addEventListener('click', async () => {
   void loadYouTube();
 });
 
-function rowsFromText(text){
-  return text.split(/\n/).map(x=>x.trim()).filter(Boolean).map(line=>sourceLanguage==='en'?{en:line,es:''}:{en:'',es:line});
+function rowsFromText(text, language){
+  return text.split(/\n/).map(x=>x.trim()).filter(Boolean).map(line=>language==='en'?{en:line,es:''}:{en:'',es:line});
 }
 
 function renderResults({track='Sesión sin título',meta='Fuente: letra pegada · Borrador local',notice=false}={}){
@@ -89,10 +93,11 @@ function renderResults({track='Sesión sin título',meta='Fuente: letra pegada �
   state.lines.forEach((line,i)=>{
     const row=document.createElement('div'); row.className='lyric-row';
     const label = Number.isFinite(line.start) ? formatTime(line.start) : youtubeSession ? 'Sin marca' : String(i+1).padStart(2,'0');
-    row.innerHTML=`<span>${label}</span><p contenteditable="true" data-i="${i}" data-key="en">${escapeHtml(line.en)}</p><p class="translated" contenteditable="true" data-i="${i}" data-key="es">${escapeHtml(line.es)}</p>`;
+    row.innerHTML=`<span>${label}</span><p contenteditable="plaintext-only" data-i="${i}" data-key="en">${escapeHtml(line.en)}</p><p class="translated" contenteditable="plaintext-only" data-i="${i}" data-key="es">${escapeHtml(line.es)}</p>`;
     grid.appendChild(row);
   });
   grid.querySelectorAll('[contenteditable]').forEach(el=>el.addEventListener('input',()=>{
+    if (el.textContent.length > maxLineLength) el.textContent = el.textContent.slice(0, maxLineLength);
     state.lines[+el.dataset.i][el.dataset.key]=el.textContent;
     if (hasMediaClock()) tick(); else renderStage();
   }));
@@ -223,6 +228,10 @@ async function loadYouTube() {
 $('#karaokeAudioFile').addEventListener('change', event => {
   const file = event.target.files[0];
   if (!youtubeSession || !file) return;
+  if (file.size > maxAudioBytes) {
+    $('#videoStatus').textContent = 'El archivo debe pesar 32 MB o menos.';
+    return;
+  }
   setSessionAudio(file, 0, true);
   youtubeReady = false;
   youtubePlayer?.destroy();
@@ -234,7 +243,13 @@ $('#karaokeAudioFile').addEventListener('change', event => {
 async function decodeAudio(blob) {
   const context = new AudioContext();
   try {
-    const audio = await context.decodeAudioData(await blob.arrayBuffer());
+    let audio;
+    try {
+      audio = await context.decodeAudioData(await blob.arrayBuffer());
+    } catch {
+      throw new Error('No se pudo leer el audio. Prueba con un archivo MP3, WAV, WebM o MP4 compatible.');
+    }
+    if (audio.duration > maxAudioSeconds) throw new Error('Puedes transcribir hasta 8 minutos de audio a la vez.');
     const offline = new OfflineAudioContext(1, Math.ceil(audio.duration * 16000), 16000);
     const source = offline.createBufferSource();
     source.buffer = audio;
@@ -249,17 +264,23 @@ async function decodeAudio(blob) {
 function runWorker(payload, onStatus = () => {}, transfer = []) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./transcribe.js', import.meta.url), { type: 'module' });
+    const end = () => { clearTimeout(timeout); worker.terminate(); };
+    const timeout = setTimeout(() => {
+      end();
+      reject(new Error('El modelo tardó demasiado. Prueba con un fragmento más corto.'));
+    }, 10 * 60 * 1000);
     worker.onmessage = ({ data }) => {
       if (data.status) { onStatus(data.status); return; }
-      worker.terminate();
+      end();
       if (data.error) reject(new Error(data.error));
       else resolve(data.result);
     };
-    worker.onerror = () => {
-      worker.terminate();
+    worker.onmessageerror = worker.onerror = () => {
+      end();
       reject(new Error('No se pudo cargar el modelo. Comprueba tu conexión.'));
     };
-    worker.postMessage(payload, transfer);
+    try { worker.postMessage(payload, transfer); }
+    catch (error) { end(); reject(error); }
   });
 }
 
@@ -289,11 +310,16 @@ function playbackWav(samples) {
 }
 
 async function transcribe(blob, track) {
+  if (!blob.size || blob.size > maxAudioBytes) {
+    status('El audio debe pesar entre 1 byte y 32 MB.');
+    updateControls();
+    return;
+  }
   busy = true;
   updateControls();
   status('Preparando audio…');
   try {
-    const samples = await decodeAudio(blob).catch(() => { throw new Error('No se pudo leer el audio. Prueba con un archivo MP3, WAV, WebM o MP4 compatible.'); });
+    const samples = await decodeAudio(blob);
     const duration = samples.length / 16000;
     if (!samples.some(sample => Math.abs(sample) > 0.001)) throw new Error('La grabación quedó en silencio. Comprueba que compartiste el audio de la pestaña.');
     const language = $('#sourceLanguage').value;
@@ -302,8 +328,8 @@ async function transcribe(blob, track) {
     const result = await runWorker({ samples, language }, status, [samples.buffer]);
     const chunks = result.chunks?.length ? result.chunks : [{ text: result.text, timestamp: [0, duration] }];
     const key = language === 'es' ? 'es' : 'en';
-    const rows = chunks.filter(({ text }) => text?.trim()).map(({ text, timestamp }) => ({
-      en: '', es: '', [key]: text.trim(), start: timestamp?.[0] ?? 0, end: timestamp?.[1] ?? duration
+    const rows = chunks.filter(({ text }) => text?.trim()).slice(0, maxLyricLines).map(({ text, timestamp }) => ({
+      en: '', es: '', [key]: text.trim().slice(0, maxLineLength), start: timestamp?.[0] ?? 0, end: timestamp?.[1] ?? duration
     }));
     if (!rows.length) throw new Error('El modelo no encontró palabras claras en este audio.');
     setSessionAudio(playback, duration);
@@ -335,18 +361,33 @@ async function startCapture() {
     stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true, systemAudio: 'exclude' });
     const tracks = stream.getAudioTracks();
     if (!tracks.length) throw new Error('Selecciona la pestaña de YouTube y activa «Compartir audio de la pestaña».');
-    const recorder = new MediaRecorder(new MediaStream(tracks));
+    const recorder = new MediaRecorder(new MediaStream(tracks), { audioBitsPerSecond: 128000 });
     const chunks = [];
-    recorder.ondataavailable = ({ data }) => { if (data.size) chunks.push(data); };
+    let bytes = 0;
+    recorder.ondataavailable = ({ data }) => {
+      if (!data.size) return;
+      bytes += data.size;
+      if (bytes <= maxAudioBytes) chunks.push(data);
+      else if (recorder.state !== 'inactive') recorder.stop();
+    };
     recorder.onstop = () => {
+      clearTimeout(captureTimeout);
       stream.getTracks().forEach(track => track.stop());
       capture = undefined;
+      if (bytes > maxAudioBytes) {
+        status('La grabación superó 32 MB. Captura un fragmento más corto.');
+        updateControls();
+        return;
+      }
       void transcribe(new Blob(chunks, { type: recorder.mimeType }), 'Audio de YouTube');
     };
     stream.getTracks().forEach(track => track.addEventListener('ended', () => {
       if (recorder.state !== 'inactive') recorder.stop();
     }));
-    recorder.start();
+    recorder.start(1000);
+    const captureTimeout = setTimeout(() => {
+      if (recorder.state !== 'inactive') recorder.stop();
+    }, (maxAudioSeconds - 1) * 1000);
     capture = recorder;
     status('Capturando audio. Reproduce el video y vuelve aquí al terminar.');
   } catch (error) {
@@ -370,9 +411,15 @@ analyze.addEventListener('click', () => {
   if (state.mode === 'lyrics') {
     const text = $('#lyricsInput').value.trim();
     if (!text) { toast('Pega una letra para continuar'); return; }
+    const language = $('#sourceLanguage').value === 'es' ? 'es' : 'en';
+    const lines = rowsFromText(text, language);
+    if (lines.length > maxLyricLines || lines.some(line => (line.en || line.es).length > maxLineLength)) {
+      toast(`Usa hasta ${maxLyricLines} líneas de ${maxLineLength} caracteres cada una.`);
+      return;
+    }
     setSessionAudio(null);
-    sourceLanguage = $('#sourceLanguage').value === 'es' ? 'es' : 'en';
-    state.lines = rowsFromText(text);
+    sourceLanguage = language;
+    state.lines = lines;
     renderResults();
     return;
   }

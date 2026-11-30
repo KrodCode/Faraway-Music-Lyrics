@@ -1,0 +1,15 @@
+.audio-tools { display: grid; gap: 10px; margin-top: 22px; }
+.audio-tools a { justify-self: start; text-decoration: none; }
+.audio-tools label, .audio-tools p, #translationStatus { margin: 0; }
+.audio-tools input { max-width: 100%; }
+.audio-tools #audioStatus, #translationStatus { color: var(--mint); font-size: 13px; }
+#translationStatus:not(:empty), #sessionAudio { margin-top: 20px; }
+#sessionAudio { display: block; width: min(100%, 520px); }
+.lyric-row [contenteditable]:empty::before { content: 'Por completar'; color: var(--muted); }
+.primary:disabled, .ghost:disabled { opacity: .55; cursor: wait; }
+.video-karaoke { padding: 20px 26px 0; }
+.video-karaoke iframe { display: block; width: min(100%, 560px); min-height: 200px; aspect-ratio: 16 / 9; margin: auto; border: 0; }
+.video-karaoke p { color: var(--muted); font-size: 13px; text-align: center; }
+.video-karaoke a { color: var(--mint); }
+.lyrics-stage .current:has(+ .translation) { overflow-wrap: anywhere; }
+.lyrics-stage .current.long-line { font-size: clamp(20px, 3vw, 34px); }
