@@ -14,6 +14,7 @@ const displayedLines = {
 const analyze = $('#analyzeBtn');
 const translateButton = $('#translateBtn');
 const captureVideo = $('#captureVideo');
+const captureFragment = $('#captureFragment');
 const useFarAway = $('#useFarAway');
 const saveKaraokeButton = $('#saveKaraoke');
 const farAwayId = 'ktOBRgCkvpo';
@@ -221,7 +222,9 @@ function updateControls() {
   $('#karaokeSave').classList.toggle('hidden', !canSave);
   saveKaraokeButton.disabled = busy || Boolean(capture) || !canSave;
   captureVideo.disabled = busy || (!capture && !youtubeReady);
-  captureVideo.textContent = capture ? 'Terminar y transcribir' : 'Transcribir este video';
+  captureVideo.textContent = capture ? 'Terminar y transcribir' : 'Transcribir canción completa';
+  captureFragment.disabled = busy || Boolean(capture) || !youtubeReady;
+  captureFragment.classList.toggle('hidden', Boolean(capture));
   $('#useTimedLyrics').disabled = busy || Boolean(capture);
   $('.settings-row').inert = busy || Boolean(capture);
   $('.mode-tabs').inert = busy || Boolean(capture);
@@ -322,7 +325,7 @@ async function loadYouTube() {
           youtubeReady = true;
           notice.textContent = state.lines.length
             ? 'Pulsa reproducir para cantar con la música.'
-            : 'Reproduce aquí o pulsa «Transcribir este video» para preparar el karaoke.';
+            : 'Reproduce el video o selecciona cuánto quieres transcribir.';
           updateControls();
           tick();
         },
@@ -441,7 +444,7 @@ function playbackWav(samples) {
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
-async function transcribe(blob, track, coverVideoId) {
+async function transcribe(blob, track, coverVideoId, captureDescription) {
   if (!blob.size || blob.size > maxAudioBytes) {
     status('El audio debe pesar entre 1 byte y 32 MB.');
     updateControls();
@@ -471,7 +474,7 @@ async function transcribe(blob, track, coverVideoId) {
     state.lines = rows;
     selectKaraokeLanguage('dual');
     renderResults({
-      track, meta: 'Transcripción del audio · Tiempos de la grabación · Traducción editable',
+      track, meta: `${captureDescription ?? 'Transcripción del audio'} · Tiempos de la grabación · Traducción editable`,
       notice: true, showKaraoke: true
     });
     status('Transcripción lista. Reproduce la grabación en el karaoke.');
@@ -486,9 +489,14 @@ async function transcribe(blob, track, coverVideoId) {
   }
 }
 
-async function startCapture() {
-  if (busy || !youtubeReady) return;
+async function startCapture(mode) {
+  if (busy || capture || !youtubeReady) return;
   const id = sessionVideoId;
+  const fullTrack = mode === 'full';
+  if (fullTrack && youtubePlayer.getDuration() > maxAudioSeconds) {
+    status('La canción supera los 8 minutos de esta app. Usa «Transcribir fragmento» para procesarla por partes.');
+    return;
+  }
   if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder) {
     status('Abre esta página en Chrome o Edge de escritorio o elige un archivo de audio.');
     return;
@@ -524,13 +532,15 @@ async function startCapture() {
       clearTimeout(captureTimeout);
       stream.getTracks().forEach(track => track.stop());
       capture = undefined;
+      const complete = fullTrack && youtubePlayer?.getPlayerState() === 0;
       pause();
       if (bytes > maxAudioBytes) {
         status('La grabación superó 32 MB. Captura un fragmento más corto.');
         updateControls();
         return;
       }
-      void transcribe(new Blob(chunks, { type: recorder.mimeType }), videoTitle(id), id);
+      const description = complete ? 'Video completo transcrito' : 'Fragmento transcrito';
+      void transcribe(new Blob(chunks, { type: recorder.mimeType }), videoTitle(id), id, description);
     };
     stream.getTracks().forEach(track => track.addEventListener('ended', () => {
       if (recorder.state !== 'inactive') recorder.stop();
@@ -540,7 +550,13 @@ async function startCapture() {
       if (recorder.state !== 'inactive') recorder.stop();
     }, (maxAudioSeconds - 1) * 1000);
     capture = recorder;
-    status('Capturando el audio de esta pestaña. Puedes terminar antes de que acabe el video.');
+    if (fullTrack) {
+      youtubePlayer.setPlaybackRate(1);
+      youtubePlayer.seekTo(0, true);
+    }
+    status(fullTrack
+      ? 'Grabando desde el inicio. La captura se cierra al terminar el video o al llegar a 8 minutos.'
+      : 'Grabando desde este punto. Pulsa «Terminar y transcribir» donde quieras cortar.');
     youtubePlayer.playVideo();
   } catch (error) {
     stream?.getTracks().forEach(track => track.stop());
@@ -553,8 +569,9 @@ async function startCapture() {
 
 captureVideo.addEventListener('click', () => {
   if (capture?.state === 'recording') capture.stop();
-  else if (!capture) void startCapture();
+  else if (!capture) void startCapture('full');
 });
+captureFragment.addEventListener('click', () => { void startCapture('fragment'); });
 $('#audioFile').addEventListener('change', updateControls);
 analyze.addEventListener('click', () => {
   if (busy) return;
@@ -651,7 +668,7 @@ function renderStage(){
   const i = Math.max(0, Math.min(state.index, state.lines.length - 1));
   const current = state.lines[i];
   const next = state.lines[i + 1];
-  const placeholder = youtubeSession ? 'Transcribe el video para ver la letra' : 'Todavía no hay letra cargada';
+  const placeholder = youtubeSession ? 'Transcribe la canción o un fragmento para ver la letra' : 'Todavía no hay letra cargada';
   showLyrics({
     past: state.lines[i - 1]?.[language],
     current: current ? current[language] || 'Texto pendiente' : placeholder,

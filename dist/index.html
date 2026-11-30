@@ -122,7 +122,11 @@
           <div id="videoMount"></div>
           <p id="videoStatus" role="status"></p>
           <div class="video-actions">
-            <button class="accent" id="captureVideo" disabled>Transcribir este video</button>
+            <div class="capture-actions">
+              <button class="accent" id="captureVideo" type="button" disabled>Transcribir canción completa</button>
+              <button class="ghost" id="captureFragment" type="button" disabled>Transcribir fragmento</button>
+            </div>
+            <p>Canción completa desde el inicio, hasta 8 minutos. Para un fragmento, sitúate donde quieres empezar.</p>
             <p id="captureStatus" role="status"></p>
           </div>
           <label for="karaokeAudioFile">Usar un archivo de la misma versión de la canción</label>

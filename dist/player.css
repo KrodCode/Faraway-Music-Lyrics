@@ -22,6 +22,7 @@
 .video-karaoke p { color: var(--muted); font-size: 13px; text-align: center; }
 .video-karaoke a { color: var(--mint); }
 .video-actions { text-align: center; margin: 12px 0 20px; }
+.capture-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .video-actions button:disabled { opacity: .55; cursor: default; }
 .video-actions #captureStatus { color: var(--mint); }
 .lyrics-stage .current, .lyrics-stage .translation { overflow-wrap: anywhere; }
