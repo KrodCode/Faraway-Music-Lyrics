@@ -3,6 +3,13 @@ import { maxLineLength, maxLyricLines, parseTimedLyrics } from './timed-lyrics.j
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const player = $('#sessionAudio');
+const karaokeStage = $('#lyricsStage');
+const displayedLines = {
+  past: karaokeStage.querySelector('.past'),
+  current: karaokeStage.querySelector('.current'),
+  translation: karaokeStage.querySelector('.translation'),
+  next: karaokeStage.querySelector('.next')
+};
 const analyze = $('#analyzeBtn');
 const translateButton = $('#translateBtn');
 const captureVideo = $('#captureVideo');
@@ -88,9 +95,10 @@ function rowsFromText(text, language){
   return text.split(/\n/).map(x=>x.trim()).filter(Boolean).map(line=>language==='en'?{en:line,es:''}:{en:'',es:line});
 }
 
-function renderResults({track='Sesión sin título',meta='Fuente: letra pegada · Borrador local',notice=false}={}){
+function renderResults({track='Sesión sin título',meta='Fuente: letra pegada · Borrador local',notice=false, showKaraoke=false}={}){
   $('#trackName').textContent=track; $('#trackMeta').textContent=meta; $('#playerTitle').textContent=track.toUpperCase();
   $('#translationStatus').textContent = '';
+  $('#karaokeTranslationStatus').textContent = '';
   $('#backendNotice').classList.toggle('hidden',!notice);
   const grid=$('#lyricsGrid'); grid.innerHTML='';
   state.lines.forEach((line,i)=>{
@@ -104,8 +112,9 @@ function renderResults({track='Sesión sin título',meta='Fuente: letra pegada �
     state.lines[+el.dataset.i][el.dataset.key]=el.textContent;
     if (hasMediaClock()) tick(); else renderStage();
   }));
-  $('#result').classList.remove('hidden'); $('#result').scrollIntoView({behavior:'smooth',block:'start'});
-  resetKaraoke(); renderStage();
+  $('#result').classList.remove('hidden');
+  resetKaraoke();
+  $(showKaraoke ? '#karaokePlayer' : '#result').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function escapeHtml(value){const d=document.createElement('div');d.textContent=value;return d.innerHTML}
@@ -131,6 +140,7 @@ function useYouTubeVideo(id, lines = []) {
   $('#captureStatus').textContent = '';
   $('#result').classList.add('hidden');
   $('#playerTitle').textContent = videoTitle(id);
+  $('#playerMode').textContent = 'VIDEO DE YOUTUBE';
   state.index = 0;
   state.elapsed = 0;
   updateControls();
@@ -183,7 +193,9 @@ function setSessionAudio(blob, duration = 0, keepYouTubeSession = false) {
   if (player.src) URL.revokeObjectURL(player.src);
   player.removeAttribute('src');
   if (blob) player.src = URL.createObjectURL(blob);
-  player.classList.toggle('hidden', !blob);
+  $('#audioKaraoke').classList.toggle('hidden', !blob);
+  if (blob) $('#videoKaraoke').classList.add('hidden');
+  $('#playerMode').textContent = blob ? 'AUDIO PARA KARAOKE' : 'KARAOKE';
   state.audioDuration = duration;
   player.load();
   player.playbackRate = Number($('#speedSelect').value);
@@ -373,7 +385,11 @@ async function transcribe(blob, track) {
     setSessionAudio(playback, duration);
     sourceLanguage = key;
     state.lines = rows;
-    renderResults({ track, meta: 'Transcripción del audio · Tiempos de la grabación · Traducción editable', notice: true });
+    selectKaraokeLanguage('dual');
+    renderResults({
+      track, meta: 'Transcripción del audio · Tiempos de la grabación · Traducción editable',
+      notice: true, showKaraoke: true
+    });
     status('Transcripción lista. Reproduce la grabación en el karaoke.');
     await translateMissingLines();
   } catch (error) {
@@ -502,6 +518,8 @@ async function translateMissingLines() {
   const message = $('#translationStatus');
   if (!rows.length) { message.textContent = 'La letra ya tiene traducción.'; return; }
   message.textContent = 'Cargando el modelo y traduciendo…';
+  const karaokeMessage = $('#karaokeTranslationStatus');
+  karaokeMessage.textContent = 'Preparando la traducción para el karaoke…';
   try {
     const result = await runWorker({ translation: {
       direction: `${sourceLanguage}-${target}`,
@@ -515,8 +533,10 @@ async function translateMissingLines() {
     }
     if (hasMediaClock()) tick(); else renderStage();
     message.textContent = 'Traducción lista para revisar.';
+    karaokeMessage.textContent = '';
   } catch (error) {
     message.textContent = `No se pudo traducir. ${error.message}`;
+    karaokeMessage.textContent = 'La traducción quedó pendiente. Puedes reintentarla en «Revisar letra».';
   }
 }
 
@@ -532,14 +552,28 @@ $('#loadDemo').addEventListener('click',loadDemo);
 $('#editBtn').addEventListener('click',()=>{$('#studio').scrollIntoView({behavior:'smooth'});$('.tab[data-tab="lyrics"]').click()});
 $('#startKaraoke').addEventListener('click',()=>{$('#karaoke').scrollIntoView({behavior:'smooth'});setTimeout(()=>$('#playBtn').focus(),500)});
 
+function showLyrics({ past = '', current, translation = '', next = '' }) {
+  const text = { past, current, translation, next };
+  for (const key of Object.keys(text)) {
+    const line = displayedLines[key];
+    if (line.textContent !== text[key]) line.textContent = text[key];
+  }
+  displayedLines.current.classList.toggle('long-line', current.length > 100);
+  displayedLines.translation.hidden = !translation;
+}
+
 function renderStage(){
-  const lines=state.lines.length?state.lines:[{en:'Todavía no hay letra cargada',es:''}];
-  const i=Math.max(0,Math.min(state.index,lines.length-1)), current=lines[i], previous=lines[i-1];
-  const following = lines[i+1];
-  const next = youtubeSession && !Number.isFinite(following?.start) ? undefined : following;
-  const main=(state.lang==='es'?current.es:current.en) || 'Texto pendiente';
-  const trans=state.lang==='es'?current.en:current.es;
-  $('#lyricsStage').innerHTML=`<p class="past">${escapeHtml(previous?(state.lang==='es'?previous.es:previous.en):'·')}</p><p class="current${main.length > 100 ? ' long-line' : ''}">${escapeHtml(main)}</p>${state.lang==='dual'?`<p class="translation">${escapeHtml(trans)}</p>`:''}<p class="next">${escapeHtml(next?(state.lang==='es'?next.es:next.en):'·')}</p>`;
+  const language = state.lang === 'es' ? 'es' : 'en';
+  const i = Math.max(0, Math.min(state.index, state.lines.length - 1));
+  const current = state.lines[i];
+  const next = state.lines[i + 1];
+  const placeholder = youtubeSession ? 'Transcribe el video para ver la letra' : 'Todavía no hay letra cargada';
+  showLyrics({
+    past: state.lines[i - 1]?.[language],
+    current: current ? current[language] || 'Texto pendiente' : placeholder,
+    translation: state.lang === 'dual' ? current?.es : '',
+    next: !youtubeSession || Number.isFinite(next?.start) ? next?.[language] : ''
+  });
   updateTimeline();
 }
 function updateTimeline() {
@@ -568,10 +602,9 @@ function tick(){
   state.index=nextIndex; renderStage();
 }
 function renderGap() {
-  $('#lyricsStage').innerHTML = '<p class="current">♪</p>';
-  if (youtubeSession && state.elapsed >= state.lines.at(-1).end) {
-    $('#lyricsStage').innerHTML += '<p class="next">El resto de la letra todavía no tiene marcas de tiempo.</p>';
-  }
+  const next = youtubeSession && state.elapsed >= state.lines.at(-1)?.end
+    ? 'El resto de la letra todavía no tiene marcas de tiempo.' : '';
+  showLyrics({ current: '♪', next });
   updateTimeline();
 }
 function startTimer() {
@@ -616,12 +649,18 @@ $('#nextBtn').addEventListener('click', () => {
   else if (player.hasAttribute('src')) player.currentTime = state.elapsed;
   renderStage();
 });
-$$('.language-switch button').forEach(btn=>{
-  btn.classList.toggle('active', btn.dataset.lang === state.lang);
-  btn.addEventListener('click',()=>{
-    $$('.language-switch button').forEach(x=>x.classList.remove('active'));btn.classList.add('active');state.lang=btn.dataset.lang;
-    if (hasMediaClock()) tick(); else renderStage();
+function selectKaraokeLanguage(language) {
+  state.lang = language;
+  $$('.language-switch button').forEach(button => {
+    const selected = button.dataset.lang === language;
+    button.classList.toggle('active', selected);
+    button.setAttribute('aria-pressed', String(selected));
   });
-});
+}
+$$('.language-switch button').forEach(button => button.addEventListener('click', () => {
+  selectKaraokeLanguage(button.dataset.lang);
+  if (hasMediaClock()) tick(); else renderStage();
+}));
+selectKaraokeLanguage(state.lang);
 
 buildWaveform(); renderStage();

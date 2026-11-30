@@ -115,7 +115,7 @@
 
       <div class="karaoke-player" id="karaokePlayer">
         <div class="player-top">
-          <div class="now-playing"><span class="album-large">A</span><span><small>NOW PLAYING</small><b id="playerTitle">Sin canción</b></span></div>
+          <div class="now-playing"><span class="album-large" aria-hidden="true">A</span><span><small id="playerMode">KARAOKE</small><b id="playerTitle">Sin canción</b></span></div>
           <div class="language-switch" role="group" aria-label="Idioma del karaoke"><button data-lang="en" class="active">EN</button><button data-lang="dual">EN + ES</button><button data-lang="es">ES</button></div>
         </div>
         <div class="video-karaoke hidden" id="videoKaraoke">
@@ -128,12 +128,16 @@
           <label for="karaokeAudioFile">Usar un archivo de la misma versión de la canción</label>
           <input id="karaokeAudioFile" type="file" accept="audio/*,video/*">
         </div>
-        <audio id="sessionAudio" class="hidden" controls aria-label="Grabación para karaoke"></audio>
+        <div class="audio-karaoke hidden" id="audioKaraoke">
+          <audio id="sessionAudio" controls aria-label="Audio para karaoke"></audio>
+          <a href="#result">Revisar letra</a>
+          <p id="karaokeTranslationStatus" role="status"></p>
+        </div>
         <div class="lyrics-stage" id="lyricsStage">
-          <p class="past">Carga una letra para comenzar</p>
-          <p class="current">Cada línea aparecerá aquí</p>
-          <p class="translation">Each line will appear here</p>
-          <p class="next">y seguirá el ritmo automáticamente</p>
+          <p class="past"></p>
+          <p class="current">Todavía no hay letra cargada</p>
+          <p class="translation" lang="es" hidden></p>
+          <p class="next"></p>
         </div>
         <div class="timeline"><span id="currentTime">0:00</span><div class="track"><i id="progressBar"></i></div><span id="totalTime">0:00</span></div>
         <div class="player-controls">

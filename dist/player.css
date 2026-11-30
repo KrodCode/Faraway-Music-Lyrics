@@ -4,8 +4,12 @@
 .audio-tools input { max-width: 100%; }
 .recognized-hint button:disabled { opacity: .55; cursor: default; }
 .audio-tools #audioStatus, #translationStatus { color: var(--mint); font-size: 13px; }
-#translationStatus:not(:empty), #sessionAudio { margin-top: 20px; }
-#sessionAudio { display: block; width: min(100%, 520px); }
+#translationStatus:not(:empty) { margin-top: 20px; }
+.audio-karaoke { padding: 22px 26px 0; text-align: center; }
+.audio-karaoke audio { display: block; width: min(100%, 520px); margin: 0 auto 12px; }
+.audio-karaoke a { color: var(--mint); font-size: 13px; }
+.audio-karaoke p { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+.audio-karaoke p:empty { display: none; }
 .lyric-row [contenteditable]:empty::before { content: 'Por completar'; color: var(--muted); }
 .primary:disabled, .ghost:disabled { opacity: .55; cursor: wait; }
 .video-karaoke { padding: 20px 26px 0; }
@@ -15,5 +19,5 @@
 .video-actions { text-align: center; margin: 12px 0 20px; }
 .video-actions button:disabled { opacity: .55; cursor: default; }
 .video-actions #captureStatus { color: var(--mint); }
-.lyrics-stage .current:has(+ .translation) { overflow-wrap: anywhere; }
+.lyrics-stage .current, .lyrics-stage .translation { overflow-wrap: anywhere; }
 .lyrics-stage .current.long-line { font-size: clamp(20px, 3vw, 34px); }
