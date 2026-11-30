@@ -17,6 +17,7 @@ const captureVideo = $('#captureVideo');
 const captureFragment = $('#captureFragment');
 const useFarAway = $('#useFarAway');
 const saveKaraokeButton = $('#saveKaraoke');
+const retryTranscription = $('#retryTranscription');
 const farAwayId = 'ktOBRgCkvpo';
 const farAwayCover = $('#farAwayCover');
 const playerCover = $('#playerCover');
@@ -33,6 +34,7 @@ let youtubeSession = false;
 let sessionVideoId;
 let sessionAudioBlob;
 let sessionTitle;
+let pendingTranscription;
 
 const state = {
   mode: 'link', lang: 'dual', lines: [], index: 0, playing: false, timer: null, elapsed: 0, secondsPerLine: 3.4,
@@ -221,6 +223,7 @@ function updateControls() {
   const canSave = Boolean(sessionVideoId && state.lines.length);
   $('#karaokeSave').classList.toggle('hidden', !canSave);
   saveKaraokeButton.disabled = busy || Boolean(capture) || !canSave;
+  retryTranscription.disabled = busy || Boolean(capture);
   captureVideo.disabled = busy || (!capture && !youtubeReady);
   captureVideo.textContent = capture ? 'Terminar y transcribir' : 'Transcribir canción completa';
   captureFragment.disabled = busy || Boolean(capture) || !youtubeReady;
@@ -410,9 +413,9 @@ function runWorker(payload, onStatus = () => {}, transfer = []) {
       if (data.error) reject(new Error(data.error));
       else resolve(data.result);
     };
-    worker.onmessageerror = worker.onerror = () => {
+    worker.onmessageerror = worker.onerror = event => {
       end();
-      reject(new Error('No se pudo cargar el modelo. Comprueba tu conexión.'));
+      reject(new Error(event.message || 'El motor de voz no pudo iniciarse.'));
     };
     try { worker.postMessage(payload, transfer); }
     catch (error) { end(); reject(error); }
@@ -444,20 +447,21 @@ function playbackWav(samples) {
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
-async function transcribe(blob, track, coverVideoId, captureDescription) {
+async function transcribe(blob, track, coverVideoId, captureDescription, language = $('#sourceLanguage').value) {
   if (!blob.size || blob.size > maxAudioBytes) {
     status('El audio debe pesar entre 1 byte y 32 MB.');
     updateControls();
     return;
   }
   busy = true;
+  $('#transcriptionRecovery').classList.add('hidden');
+  pendingTranscription = { blob, track, coverVideoId, captureDescription, language };
   updateControls();
   status('Preparando audio…');
   try {
     const samples = await decodeAudio(blob);
     const duration = samples.length / 16000;
     if (!samples.some(sample => Math.abs(sample) > 0.001)) throw new Error('La grabación quedó en silencio. Comprueba que compartiste el audio de la pestaña.');
-    const language = $('#sourceLanguage').value;
     const playback = playbackWav(samples);
     status('Cargando el modelo de voz… La primera descarga puede tardar.');
     const result = await runWorker({ samples, language }, status, [samples.buffer]);
@@ -467,6 +471,7 @@ async function transcribe(blob, track, coverVideoId, captureDescription) {
       en: '', es: '', [key]: text.trim().slice(0, maxLineLength), start: timestamp?.[0] ?? 0, end: timestamp?.[1] ?? duration
     }));
     if (!rows.length) throw new Error('El modelo no encontró palabras claras en este audio.');
+    pendingTranscription = undefined;
     setSessionAudio(playback, duration);
     sessionVideoId = coverVideoId;
     setTrackCover(playerCover, coverVideoId);
@@ -481,6 +486,8 @@ async function transcribe(blob, track, coverVideoId, captureDescription) {
     await translateMissingLines();
   } catch (error) {
     status(error.message);
+    $('#transcriptionError').textContent = error.message;
+    $('#transcriptionRecovery').classList.remove('hidden');
   } finally {
     busy = false;
     updateControls();
@@ -488,6 +495,12 @@ async function transcribe(blob, track, coverVideoId, captureDescription) {
     $('#signalState').textContent = 'LISTO';
   }
 }
+
+retryTranscription.addEventListener('click', () => {
+  if (busy || capture || !pendingTranscription) return;
+  const { blob, track, coverVideoId, captureDescription, language } = pendingTranscription;
+  void transcribe(blob, track, coverVideoId, captureDescription, language);
+});
 
 async function startCapture(mode) {
   if (busy || capture || !youtubeReady) return;

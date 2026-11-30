@@ -1,11 +1,17 @@
-import { env, pipeline } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2';
+const runtimeUrl = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2/dist/';
 
-env.allowLocalModels = false;
-env.backends.onnx.wasm.numThreads = 1;
-let model;
+async function loadRuntime() {
+  const { env, pipeline } = await import(runtimeUrl + 'transformers.min.js');
+  env.allowLocalModels = false;
+  env.backends.onnx.wasm.numThreads = 1;
+  env.backends.onnx.wasm.proxy = false;
+  env.backends.onnx.wasm.wasmPaths = runtimeUrl;
+  return pipeline;
+}
 
 self.onmessage = async ({ data: { samples, language, translation } }) => {
   try {
+    const pipeline = await loadRuntime();
     if (translation) {
       const translate = await pipeline('translation', `Xenova/opus-mt-${translation.direction}`, {
         device: 'wasm', dtype: 'q8'
@@ -18,11 +24,10 @@ self.onmessage = async ({ data: { samples, language, translation } }) => {
       self.postMessage({ result });
       return;
     }
-    model ??= pipeline('automatic-speech-recognition', 'onnx-community/whisper-base', {
+    const transcribe = await pipeline('automatic-speech-recognition', 'onnx-community/whisper-base', {
       device: 'wasm',
       dtype: 'q8'
     });
-    const transcribe = await model;
     self.postMessage({ status: 'Reconociendo la voz en el audio…' });
     const result = await transcribe(samples, {
       ...(language === 'auto' ? {} : { language }),
@@ -33,7 +38,6 @@ self.onmessage = async ({ data: { samples, language, translation } }) => {
     });
     self.postMessage({ result });
   } catch (error) {
-    model = undefined;
-    self.postMessage({ error: error.message });
+    self.postMessage({ error: error instanceof Error ? error.message : String(error) });
   }
 };
