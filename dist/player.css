@@ -3,6 +3,8 @@
 .audio-tools label, .audio-tools p, #translationStatus { margin: 0; }
 .audio-tools input { max-width: 100%; }
 .recognized-hint button:disabled { opacity: .55; cursor: default; }
+.track-cover { position: relative; flex: none; overflow: hidden; }
+.track-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .audio-tools #audioStatus, #translationStatus { color: var(--mint); font-size: 13px; }
 #translationStatus:not(:empty) { margin-top: 20px; }
 .audio-karaoke { padding: 22px 26px 0; text-align: center; }

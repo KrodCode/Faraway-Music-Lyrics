@@ -15,6 +15,8 @@ const translateButton = $('#translateBtn');
 const captureVideo = $('#captureVideo');
 const useFarAway = $('#useFarAway');
 const farAwayId = 'ktOBRgCkvpo';
+const farAwayCover = $('#farAwayCover');
+const playerCover = $('#playerCover');
 const maxAudioBytes = 32 * 1024 * 1024;
 const maxAudioSeconds = 8 * 60;
 const maxLrcBytes = 128 * 1024;
@@ -140,6 +142,7 @@ function useYouTubeVideo(id, lines = []) {
   $('#captureStatus').textContent = '';
   $('#result').classList.add('hidden');
   $('#playerTitle').textContent = videoTitle(id);
+  setTrackCover(playerCover, id);
   $('#playerMode').textContent = 'VIDEO DE YOUTUBE';
   state.index = 0;
   state.elapsed = 0;
@@ -151,6 +154,18 @@ function useYouTubeVideo(id, lines = []) {
 function videoTitle(id) {
   return id === farAwayId ? 'ASHWIN — FAR AWAY' : 'Video de YouTube';
 }
+
+function setTrackCover(image, id) {
+  image.hidden = true;
+  if (id) image.src = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+  else image.removeAttribute('src');
+}
+
+for (const cover of [farAwayCover, playerCover]) {
+  cover.addEventListener('load', () => { cover.hidden = cover.naturalWidth < 150; });
+  cover.addEventListener('error', () => { cover.hidden = true; });
+}
+setTrackCover(farAwayCover, farAwayId);
 
 function openYouTubeVideo(id) {
   if (id !== sessionVideoId || !youtubeReady || player.hasAttribute('src')) useYouTubeVideo(id);
@@ -189,6 +204,7 @@ function setSessionAudio(blob, duration = 0, keepYouTubeSession = false) {
     $('#videoMount').replaceChildren();
     $('#videoKaraoke').classList.add('hidden');
     $('#karaokeAudioFile').value = '';
+    setTrackCover(playerCover);
   }
   if (player.src) URL.revokeObjectURL(player.src);
   player.removeAttribute('src');
@@ -279,7 +295,7 @@ $('#karaokeAudioFile').addEventListener('change', event => {
     return;
   }
   if (!state.lines.length) {
-    void transcribe(file, file.name);
+    void transcribe(file, file.name, sessionVideoId);
     return;
   }
   setSessionAudio(file, 0, true);
@@ -359,7 +375,7 @@ function playbackWav(samples) {
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
-async function transcribe(blob, track) {
+async function transcribe(blob, track, coverVideoId) {
   if (!blob.size || blob.size > maxAudioBytes) {
     status('El audio debe pesar entre 1 byte y 32 MB.');
     updateControls();
@@ -383,6 +399,7 @@ async function transcribe(blob, track) {
     }));
     if (!rows.length) throw new Error('El modelo no encontró palabras claras en este audio.');
     setSessionAudio(playback, duration);
+    setTrackCover(playerCover, coverVideoId);
     sourceLanguage = key;
     state.lines = rows;
     selectKaraokeLanguage('dual');
@@ -404,7 +421,7 @@ async function transcribe(blob, track) {
 
 async function startCapture() {
   if (busy || !youtubeReady) return;
-  const track = videoTitle(sessionVideoId);
+  const id = sessionVideoId;
   if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder) {
     status('Abre esta página en Chrome o Edge de escritorio o elige un archivo de audio.');
     return;
@@ -446,7 +463,7 @@ async function startCapture() {
         updateControls();
         return;
       }
-      void transcribe(new Blob(chunks, { type: recorder.mimeType }), track);
+      void transcribe(new Blob(chunks, { type: recorder.mimeType }), videoTitle(id), id);
     };
     stream.getTracks().forEach(track => track.addEventListener('ended', () => {
       if (recorder.state !== 'inactive') recorder.stop();
