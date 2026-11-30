@@ -11,5 +11,8 @@
 .video-karaoke iframe { display: block; width: min(100%, 560px); min-height: 200px; aspect-ratio: 16 / 9; margin: auto; border: 0; }
 .video-karaoke p { color: var(--muted); font-size: 13px; text-align: center; }
 .video-karaoke a { color: var(--mint); }
+.video-actions { text-align: center; margin: 12px 0 20px; }
+.video-actions button:disabled { opacity: .55; cursor: default; }
+.video-actions #captureStatus { color: var(--mint); }
 .lyrics-stage .current:has(+ .translation) { overflow-wrap: anywhere; }
 .lyrics-stage .current.long-line { font-size: clamp(20px, 3vw, 34px); }

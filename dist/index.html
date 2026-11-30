@@ -48,13 +48,12 @@
               <button class="clear" id="clearUrl" aria-label="Limpiar enlace">×</button>
             </div>
             <div class="audio-tools">
-              <a class="ghost small hidden" id="openVideo" target="_blank" rel="noopener noreferrer">Abrir video en YouTube</a>
               <label for="timedLyrics">Letra sincronizada opcional (.lrc)</label>
               <input id="timedLyrics" type="file" accept=".lrc,text/plain">
               <button class="ghost small" id="useTimedLyrics">Abrir letra sincronizada con YouTube</button>
               <label for="audioFile">O elige un archivo de audio o video</label>
               <input id="audioFile" type="file" accept="audio/*,video/*">
-              <p class="legal-note">En Chrome o Edge de escritorio, comparte la pestaña de YouTube con su audio. Reproduce desde el inicio y pulsa «Terminar y transcribir» al final. Usa grabaciones autorizadas.</p>
+              <p class="legal-note">Puedes reproducir YouTube aquí mismo. Para transcribir el video, comparte el audio de esta pestaña en Chrome o Edge de escritorio. Usa grabaciones autorizadas.</p>
               <p id="audioStatus" role="status"></p>
             </div>
           </div>
@@ -72,7 +71,7 @@
             </div>
           </div>
 
-          <button class="primary" id="analyzeBtn"><span>Capturar audio y transcribir</span><b>↗</b></button>
+          <button class="primary" id="analyzeBtn"><span>Usar video de YouTube</span><b>↗</b></button>
           <p class="legal-note">El audio se procesa en tu dispositivo. La primera transcripción descarga el modelo. Revisa las palabras que la música pueda ocultar.</p>
         </div>
 
@@ -117,11 +116,14 @@
         <div class="video-karaoke hidden" id="videoKaraoke">
           <div id="videoMount"></div>
           <p id="videoStatus" role="status"></p>
-          <p><a id="karaokeVideoLink" target="_blank" rel="noopener">Abrir el video en YouTube</a></p>
+          <div class="video-actions">
+            <button class="accent" id="captureVideo" disabled>Transcribir este video</button>
+            <p id="captureStatus" role="status"></p>
+          </div>
           <label for="karaokeAudioFile">Usar un archivo de la misma versión de la canción</label>
           <input id="karaokeAudioFile" type="file" accept="audio/*,video/*">
         </div>
-        <audio id="sessionAudio" class="hidden" controls aria-label="Audio de la sesión"></audio>
+        <audio id="sessionAudio" class="hidden" controls aria-label="Grabación para karaoke"></audio>
         <div class="lyrics-stage" id="lyricsStage">
           <p class="past">Carga una letra para comenzar</p>
           <p class="current">Cada línea aparecerá aquí</p>

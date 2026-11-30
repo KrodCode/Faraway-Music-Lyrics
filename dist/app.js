@@ -5,6 +5,7 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 const player = $('#sessionAudio');
 const analyze = $('#analyzeBtn');
 const translateButton = $('#translateBtn');
+const captureVideo = $('#captureVideo');
 const maxAudioBytes = 32 * 1024 * 1024;
 const maxAudioSeconds = 8 * 60;
 const maxLrcBytes = 128 * 1024;
@@ -49,7 +50,7 @@ $('#lyricsInput').addEventListener('input', e=>{
   const count=e.target.value.split(/\n/).filter(x=>x.trim()).length;
   $('#lineCount').textContent=`${count} ${count===1?'línea':'líneas'}`;
 });
-$('#clearUrl').addEventListener('click',()=>{$('#youtubeUrl').value='';updateVideo();$('#youtubeUrl').focus()});
+$('#clearUrl').addEventListener('click',()=>{$('#youtubeUrl').value='';$('#youtubeUrl').focus()});
 $('#useTimedLyrics').addEventListener('click', async () => {
   if (busy || capture) return;
   const id = videoId($('#youtubeUrl').value);
@@ -70,15 +71,9 @@ $('#useTimedLyrics').addEventListener('click', async () => {
     updateControls();
   }
   if (!rows.some(line => line.en || line.es)) { status('El archivo LRC necesita letra y marcas como [00:27.00].'); return; }
-  setSessionAudio(null);
   sourceLanguage = language;
-  state.lines = rows;
-  youtubeSession = true;
-  sessionVideoId = id;
-  $('#karaokeVideoLink').href = `https://www.youtube.com/watch?v=${id}`;
-  $('#videoKaraoke').classList.remove('hidden');
+  useYouTubeVideo(id, rows);
   renderResults({ track: file.name.replace(/\.lrc$/i, ''), meta: 'Letra sincronizada importada desde un archivo LRC' });
-  void loadYouTube();
 });
 
 function rowsFromText(text, language){
@@ -119,26 +114,39 @@ function videoId(value) {
   } catch { return null; }
 }
 
-function updateVideo() {
-  const id = videoId($('#youtubeUrl').value);
-  $('#openVideo').classList.toggle('hidden', !id);
-  if (id) $('#openVideo').href = `https://www.youtube.com/watch?v=${id}`;
+function useYouTubeVideo(id, lines = []) {
+  setSessionAudio(null);
+  state.lines = lines;
+  youtubeSession = true;
+  sessionVideoId = id;
+  $('#videoKaraoke').classList.remove('hidden');
+  $('#captureStatus').textContent = '';
+  $('#result').classList.add('hidden');
+  $('#playerTitle').textContent = 'Video de YouTube';
+  state.index = 0;
+  state.elapsed = 0;
+  updateControls();
+  renderStage();
+  void loadYouTube();
 }
 
 function updateControls() {
   analyze.disabled = busy;
   translateButton.disabled = busy || Boolean(capture);
+  captureVideo.disabled = busy || (!capture && !youtubeReady);
+  captureVideo.textContent = capture ? 'Terminar y transcribir' : 'Transcribir este video';
   $('#useTimedLyrics').disabled = busy || Boolean(capture);
   $('.settings-row').inert = busy || Boolean(capture);
   $('.mode-tabs').inert = busy || Boolean(capture);
   $('#audioFile').disabled = busy || Boolean(capture);
   analyze.querySelector('span').textContent = capture ? 'Terminar y transcribir'
     : busy ? 'Procesando…' : state.mode === 'lyrics' ? 'Preparar letra'
-      : $('#audioFile').files.length ? 'Transcribir archivo' : 'Capturar audio y transcribir';
+      : $('#audioFile').files.length ? 'Transcribir archivo' : 'Usar video de YouTube';
 }
 
 function status(message) {
   $('#audioStatus').textContent = message;
+  $('#captureStatus').textContent = message;
   $('#signalState').textContent = capture ? 'CAPTURANDO' : busy ? 'PROCESANDO' : 'LISTO';
   $('#orb').classList.toggle('active', Boolean(capture) || busy);
 }
@@ -200,7 +208,10 @@ async function loadYouTube() {
         onReady({ target }) {
           if (target !== youtubePlayer || player.hasAttribute('src')) return;
           youtubeReady = true;
-          notice.textContent = 'Pulsa reproducir para cantar con la música.';
+          notice.textContent = state.lines.length
+            ? 'Pulsa reproducir para cantar con la música.'
+            : 'Reproduce aquí o pulsa «Transcribir este video» para preparar el karaoke.';
+          updateControls();
           tick();
         },
         onStateChange({ target, data }) {
@@ -208,12 +219,17 @@ async function loadYouTube() {
           if (data === 1) startTimer();
           else stopTimer();
           tick();
+          if (data === 0 && capture?.state === 'recording') capture.stop();
         },
         onError({ target }) {
           if (target !== youtubePlayer || player.hasAttribute('src')) return;
           youtubeReady = false;
           stopTimer();
+          updateControls();
           notice.textContent = 'YouTube no pudo reproducir el video aquí. Puedes usar un archivo de la misma versión para sincronizar el karaoke.';
+        },
+        onAutoplayBlocked({ target }) {
+          if (target === youtubePlayer && capture) status('Pulsa reproducir en el video para comenzar la captura.');
         }
       }
     });
@@ -227,9 +243,13 @@ async function loadYouTube() {
 
 $('#karaokeAudioFile').addEventListener('change', event => {
   const file = event.target.files[0];
-  if (!youtubeSession || !file) return;
+  if (!youtubeSession || !file || busy || capture) return;
   if (file.size > maxAudioBytes) {
     $('#videoStatus').textContent = 'El archivo debe pesar 32 MB o menos.';
+    return;
+  }
+  if (!state.lines.length) {
+    void transcribe(file, file.name);
     return;
   }
   setSessionAudio(file, 0, true);
@@ -336,7 +356,8 @@ async function transcribe(blob, track) {
     sourceLanguage = key;
     state.lines = rows;
     renderResults({ track, meta: 'Transcripción del audio · Tiempos de la grabación · Traducción editable', notice: true });
-    status('Transcripción lista.');
+    status('Transcripción lista. Reproduce la grabación en el karaoke.');
+    await translateMissingLines();
   } catch (error) {
     status(error.message);
   } finally {
@@ -348,8 +369,7 @@ async function transcribe(blob, track) {
 }
 
 async function startCapture() {
-  const id = videoId($('#youtubeUrl').value);
-  if (!id) { status('Introduce un enlace válido de YouTube.'); return; }
+  if (busy || !youtubeReady) return;
   if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder) {
     status('Abre esta página en Chrome o Edge de escritorio o elige un archivo de audio.');
     return;
@@ -358,9 +378,20 @@ async function startCapture() {
   busy = true;
   updateControls();
   try {
-    stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true, systemAudio: 'exclude' });
+    pause();
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { displaySurface: 'browser' },
+      audio: { suppressLocalAudioPlayback: false },
+      preferCurrentTab: true,
+      selfBrowserSurface: 'include',
+      surfaceSwitching: 'exclude',
+      systemAudio: 'exclude'
+    });
+    const surface = stream.getVideoTracks()[0]?.getSettings().displaySurface;
     const tracks = stream.getAudioTracks();
-    if (!tracks.length) throw new Error('Selecciona la pestaña de YouTube y activa «Compartir audio de la pestaña».');
+    if ((surface && surface !== 'browser') || !tracks.length) {
+      throw new Error('Selecciona esta pestaña y activa «Compartir audio de la pestaña».');
+    }
     const recorder = new MediaRecorder(new MediaStream(tracks), { audioBitsPerSecond: 128000 });
     const chunks = [];
     let bytes = 0;
@@ -374,6 +405,7 @@ async function startCapture() {
       clearTimeout(captureTimeout);
       stream.getTracks().forEach(track => track.stop());
       capture = undefined;
+      pause();
       if (bytes > maxAudioBytes) {
         status('La grabación superó 32 MB. Captura un fragmento más corto.');
         updateControls();
@@ -389,7 +421,8 @@ async function startCapture() {
       if (recorder.state !== 'inactive') recorder.stop();
     }, (maxAudioSeconds - 1) * 1000);
     capture = recorder;
-    status('Capturando audio. Reproduce el video y vuelve aquí al terminar.');
+    status('Capturando el audio de esta pestaña. Puedes terminar antes de que acabe el video.');
+    youtubePlayer.playVideo();
   } catch (error) {
     stream?.getTracks().forEach(track => track.stop());
     status(error.name === 'NotAllowedError' ? 'No se inició la captura. Puedes volver a compartir la pestaña o elegir un archivo.' : error.message);
@@ -399,7 +432,10 @@ async function startCapture() {
   }
 }
 
-$('#youtubeUrl').addEventListener('input', updateVideo);
+captureVideo.addEventListener('click', () => {
+  if (capture?.state === 'recording') capture.stop();
+  else if (!capture) void startCapture();
+});
 $('#audioFile').addEventListener('change', updateControls);
 analyze.addEventListener('click', () => {
   if (busy) return;
@@ -425,17 +461,28 @@ analyze.addEventListener('click', () => {
   }
   const file = $('#audioFile').files[0];
   if (file) { void transcribe(file, file.name); return; }
-  void startCapture();
+  const id = videoId($('#youtubeUrl').value);
+  if (!id) { status('Introduce un enlace válido de YouTube.'); return; }
+  if (id !== sessionVideoId || !youtubeReady || player.hasAttribute('src')) useYouTubeVideo(id);
+  $('#karaoke').scrollIntoView({ behavior: 'smooth' });
 });
 
 translateButton.addEventListener('click', async () => {
   if (busy || capture) return;
+  busy = true;
+  updateControls();
+  try { await translateMissingLines(); }
+  finally {
+    busy = false;
+    updateControls();
+  }
+});
+
+async function translateMissingLines() {
   const target = sourceLanguage === 'en' ? 'es' : 'en';
   const rows = state.lines.filter(line => line[sourceLanguage].trim() && !line[target].trim());
   const message = $('#translationStatus');
   if (!rows.length) { message.textContent = 'La letra ya tiene traducción.'; return; }
-  busy = true;
-  updateControls();
   message.textContent = 'Cargando el modelo y traduciendo…';
   try {
     const result = await runWorker({ translation: {
@@ -452,11 +499,8 @@ translateButton.addEventListener('click', async () => {
     message.textContent = 'Traducción lista para revisar.';
   } catch (error) {
     message.textContent = `No se pudo traducir. ${error.message}`;
-  } finally {
-    busy = false;
-    updateControls();
   }
-});
+}
 
 function loadDemo(){
   if (busy || capture) return;
@@ -491,6 +535,7 @@ function formatTime(seconds){const s=Math.floor(seconds);return `${Math.floor(s/
 function tick(){
   if (hasMediaClock()) {
     state.elapsed = youtubeReady ? youtubePlayer.getCurrentTime() || 0 : player.currentTime;
+    if (!state.lines.length) { updateTimeline(); return; }
     state.index = Math.max(-1, state.lines.findLastIndex(line => line.start <= state.elapsed));
     if (state.index < 0 || state.elapsed >= state.lines[state.index].end) {
       renderGap();
@@ -518,10 +563,10 @@ function startTimer() {
   state.timer = setInterval(tick, 200);
 }
 function play(){
-  if(!state.lines.length){toast('Carga una letra o transcribe un audio primero');return}
   if (youtubeReady) { youtubePlayer.playVideo(); return; }
   if (player.hasAttribute('src')) { player.play().catch(() => toast('No se pudo reproducir el audio')); return; }
   if (youtubeSession) { toast('Espera a que cargue YouTube o elige un archivo de audio'); return; }
+  if(!state.lines.length){toast('Carga una letra o transcribe un audio primero');return}
   if (state.elapsed >= state.lines.length * state.secondsPerLine) resetKaraoke();
   startTimer();
 }
