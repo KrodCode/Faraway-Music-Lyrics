@@ -77,6 +77,17 @@
           </div>
 
           <button class="primary" id="analyzeBtn"><span>Usar video de YouTube</span><b>↗</b></button>
+          <details class="library-panel">
+            <summary>Biblioteca sincronizada</summary>
+            <p>Usa el mismo código en cada dispositivo para guardar y recuperar letras con el enlace de YouTube o el mismo archivo de audio.</p>
+            <form id="libraryForm">
+              <label for="libraryCode">Código privado de biblioteca</label>
+              <input id="libraryCode" type="password" maxlength="64" autocomplete="off" required>
+              <button class="ghost small" type="submit">Conectar biblioteca</button>
+            </form>
+            <button class="ghost small hidden" id="disconnectLibrary" type="button">Desconectar este dispositivo</button>
+            <p id="libraryStatus" role="status"></p>
+          </details>
           <p class="legal-note">El audio se procesa en tu dispositivo. La primera transcripción descarga el modelo. Revisa las palabras que la música pueda ocultar.</p>
         </div>
 

@@ -15,6 +15,10 @@
 .karaoke-save { text-align: center; padding: 12px 20px 0; }
 .karaoke-save p { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
 .karaoke-save p:empty { display: none; }
+.library-panel { margin: 14px 0; color: var(--muted); font-size: 13px; }
+.library-panel summary { color: var(--mint); cursor: pointer; }
+.library-panel input { display: block; width: min(100%, 370px); margin-bottom: 8px; padding: 9px; background: #081510; border: 1px solid var(--line); color: var(--ink); }
+.library-panel #libraryStatus:empty { display: none; }
 .lyric-row [contenteditable]:empty::before { content: 'Por completar'; color: var(--muted); }
 .primary:disabled, .ghost:disabled { opacity: .55; cursor: wait; }
 .video-karaoke { padding: 20px 26px 0; }

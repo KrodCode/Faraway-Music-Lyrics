@@ -1,5 +1,6 @@
 import { maxLineLength, maxLyricLines, parseTimedLyrics } from './timed-lyrics.js';
 import { getSavedSong, saveSong } from './karaoke-library.js';
+import { libraryStatus, connectLibrary, disconnectLibrary, getCloudSong, saveCloudSong, fileSongKey } from './cloud-library.js';
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -35,6 +36,8 @@ let sessionVideoId;
 let sessionAudioBlob;
 let sessionTitle;
 let pendingTranscription;
+let libraryConnected = false;
+let cloudTrack;
 
 const state = {
   mode: 'link', lang: 'dual', lines: [], index: 0, playing: false, timer: null, elapsed: 0, secondsPerLine: 3.4,
@@ -97,12 +100,14 @@ $('#useTimedLyrics').addEventListener('click', async () => {
   if (!rows.some(line => line.en || line.es)) { status('El archivo LRC necesita letra y marcas como [00:27.00].'); return; }
   sourceLanguage = language;
   useYouTubeVideo(id, rows);
+  cloudTrack = { key: `yt-${id}`, coverage: 'partial', offset: 0 };
   selectKaraokeLanguage('dual');
   renderResults({
     track: id === farAwayId ? videoTitle(id) : file.name.replace(/\.lrc$/i, ''),
     meta: 'Letra sincronizada importada desde un archivo LRC',
     showKaraoke: true
   });
+  void syncLyrics();
 });
 
 function rowsFromText(text, language){
@@ -190,13 +195,32 @@ async function openYouTubeVideo(id) {
   busy = true;
   updateControls();
   let saved;
+  let remoteSong;
   try {
     saved = await getSavedSong(id);
   } catch {
     // Playback still works when the browser disallows local storage.
+  }
+  try {
+    await libraryReady;
+    if (libraryConnected && !saved?.audio) remoteSong = await getCloudSong(`yt-${id}`);
+  } catch {
+    status('No se pudo consultar la biblioteca. Puedes continuar con la copia local.');
   } finally {
     busy = false;
     updateControls();
+  }
+  if (remoteSong) {
+    useYouTubeVideo(id, remoteSong.lines);
+    cloudTrack = { key: `yt-${id}`, coverage: remoteSong.coverage, offset: 0 };
+    sourceLanguage = remoteSong.sourceLanguage;
+    selectKaraokeLanguage('dual');
+    renderResults({
+      track: remoteSong.track,
+      meta: remoteSong.coverage === 'full' ? 'Canción recuperada de la biblioteca' : 'Fragmento recuperado de la biblioteca',
+      showKaraoke: true
+    });
+    return;
   }
   if (saved) {
     sourceLanguage = saved.sourceLanguage;
@@ -209,6 +233,7 @@ async function openYouTubeVideo(id) {
     } else {
       useYouTubeVideo(id, saved.lines);
     }
+    cloudTrack = saved.cloudTrack ?? (saved.audio ? undefined : { key: `yt-${id}`, coverage: 'partial', offset: 0 });
     renderResults({ track: saved.track, meta: 'Karaoke guardado en este dispositivo', showKaraoke: true });
     return;
   }
@@ -220,9 +245,10 @@ function updateControls() {
   analyze.disabled = busy;
   translateButton.disabled = busy || Boolean(capture);
   useFarAway.disabled = busy || Boolean(capture);
-  const canSave = Boolean(sessionVideoId && state.lines.length);
+  const canSave = Boolean((sessionVideoId || (cloudTrack && libraryConnected)) && state.lines.length);
   $('#karaokeSave').classList.toggle('hidden', !canSave);
   saveKaraokeButton.disabled = busy || Boolean(capture) || !canSave;
+  saveKaraokeButton.textContent = libraryConnected && cloudTrack ? 'Guardar cambios en la biblioteca' : 'Guardar karaoke en este dispositivo';
   retryTranscription.disabled = busy || Boolean(capture);
   captureVideo.disabled = busy || (!capture && !youtubeReady);
   captureVideo.textContent = capture ? 'Terminar y transcribir' : 'Transcribir canción completa';
@@ -249,6 +275,7 @@ function setSessionAudio(blob, duration = 0, keepYouTubeSession = false) {
   sessionAudioBlob = blob;
   $('#saveKaraokeStatus').textContent = '';
   if (!keepYouTubeSession) {
+    cloudTrack = undefined;
     sessionVideoId = undefined;
     youtubeSession = false;
     youtubeReady = false;
@@ -271,23 +298,81 @@ function setSessionAudio(blob, duration = 0, keepYouTubeSession = false) {
 }
 
 saveKaraokeButton.addEventListener('click', async () => {
-  if (busy || capture || !sessionVideoId || !state.lines.length) return;
+  if (busy || capture || (!sessionVideoId && !cloudTrack) || !state.lines.length) return;
   const id = sessionVideoId;
   const message = $('#saveKaraokeStatus');
   saveKaraokeButton.disabled = true;
   message.textContent = 'Guardando en este dispositivo…';
   try {
-    await saveSong({
+    if (id) await saveSong({
       videoId: id, track: sessionTitle, sourceLanguage,
-      lines: state.lines, audio: sessionAudioBlob, duration: state.audioDuration
+      lines: state.lines, audio: sessionAudioBlob, duration: state.audioDuration, cloudTrack
     });
-    if (sessionVideoId === id) message.textContent = 'Guardado. La próxima vez se abrirá con «Usar».';
+    if (libraryConnected && cloudTrack) await syncLyrics();
+    else if (sessionVideoId === id) message.textContent = 'Guardado. La próxima vez se abrirá con «Usar».';
   } catch {
     if (sessionVideoId === id) message.textContent = 'No se pudo guardar. Comprueba el almacenamiento del navegador.';
   } finally {
     updateControls();
   }
 });
+
+function setLibraryConnected(connected) {
+  libraryConnected = connected;
+  $('#libraryForm').classList.toggle('hidden', connected);
+  $('#disconnectLibrary').classList.toggle('hidden', !connected);
+  $('#libraryStatus').textContent = connected ? 'Biblioteca conectada en este dispositivo.' : '';
+  updateControls();
+}
+
+const libraryReady = libraryStatus().then(result => {
+  if (result?.connected) setLibraryConnected(true);
+}).catch(() => {});
+
+$('#libraryForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (busy || capture) return;
+  const field = $('#libraryCode');
+  const submit = event.currentTarget.querySelector('button');
+  submit.disabled = true;
+  try {
+    await connectLibrary(field.value.trim());
+    field.value = '';
+    setLibraryConnected(true);
+    await syncLyrics();
+  } catch (error) {
+    $('#libraryStatus').textContent = error.message || 'No se pudo conectar la biblioteca.';
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+$('#disconnectLibrary').addEventListener('click', async () => {
+  try {
+    await disconnectLibrary();
+    setLibraryConnected(false);
+  } catch (error) {
+    $('#libraryStatus').textContent = error.message;
+  }
+});
+
+async function syncLyrics() {
+  if (!libraryConnected || !cloudTrack || !state.lines.length) return;
+  const { key, coverage, offset } = cloudTrack;
+  const current = cloudTrack;
+  const lines = state.lines.filter(line => Number.isFinite(line.start) && Number.isFinite(line.end))
+    .map(line => ({ en: line.en, es: line.es, start: line.start + offset, end: Math.max(line.start, line.end) + offset }))
+    .sort((left, right) => left.start - right.start);
+  if (!lines.length) return;
+  const message = $('#saveKaraokeStatus');
+  message.textContent = 'Sincronizando la letra…';
+  try {
+    await saveCloudSong(key, { track: sessionTitle, sourceLanguage, coverage, lines });
+    if (cloudTrack === current) message.textContent = 'Letra guardada en la biblioteca de tus dispositivos.';
+  } catch (error) {
+    if (cloudTrack === current) message.textContent = `No se sincronizó la letra. ${error.message}`;
+  }
+}
 
 function getYouTubeApi() {
   if (window.YT?.Player) return Promise.resolve(window.YT);
@@ -367,7 +452,7 @@ $('#karaokeAudioFile').addEventListener('change', event => {
     return;
   }
   if (!state.lines.length) {
-    void transcribe(file, file.name, sessionVideoId);
+    void prepareAudioFile(file, sessionVideoId);
     return;
   }
   setSessionAudio(file, 0, true);
@@ -447,7 +532,43 @@ function playbackWav(samples) {
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
-async function transcribe(blob, track, coverVideoId, captureDescription, language = $('#sourceLanguage').value) {
+async function prepareAudioFile(file, video) {
+  if (busy || capture) return;
+  if (!file.size || file.size > maxAudioBytes) {
+    status('El audio debe pesar entre 1 byte y 32 MB.');
+    return;
+  }
+  const language = $('#sourceLanguage').value;
+  let reference;
+  let saved;
+  busy = true;
+  updateControls();
+  status('Buscando el audio en la biblioteca…');
+  try {
+    reference = { key: await fileSongKey(file), coverage: 'file', offset: 0 };
+    await libraryReady;
+    if (libraryConnected) saved = await getCloudSong(reference.key);
+  } catch {
+    // The file can still be transcribed without a network connection to the library.
+  } finally {
+    busy = false;
+    updateControls();
+  }
+  if (saved) {
+    setSessionAudio(file);
+    cloudTrack = reference;
+    sessionVideoId = video;
+    setTrackCover(playerCover, video);
+    state.lines = saved.lines;
+    sourceLanguage = saved.sourceLanguage;
+    selectKaraokeLanguage('dual');
+    renderResults({ track: saved.track, meta: 'Letra recuperada de la biblioteca', showKaraoke: true });
+    return;
+  }
+  void transcribe(file, file.name, video, undefined, language, reference);
+}
+
+async function transcribe(blob, track, coverVideoId, captureDescription, language = $('#sourceLanguage').value, reference) {
   if (!blob.size || blob.size > maxAudioBytes) {
     status('El audio debe pesar entre 1 byte y 32 MB.');
     updateControls();
@@ -455,7 +576,7 @@ async function transcribe(blob, track, coverVideoId, captureDescription, languag
   }
   busy = true;
   $('#transcriptionRecovery').classList.add('hidden');
-  pendingTranscription = { blob, track, coverVideoId, captureDescription, language };
+  pendingTranscription = { blob, track, coverVideoId, captureDescription, language, reference };
   updateControls();
   status('Preparando audio…');
   try {
@@ -473,6 +594,7 @@ async function transcribe(blob, track, coverVideoId, captureDescription, languag
     if (!rows.length) throw new Error('El modelo no encontró palabras claras en este audio.');
     pendingTranscription = undefined;
     setSessionAudio(playback, duration);
+    cloudTrack = reference;
     sessionVideoId = coverVideoId;
     setTrackCover(playerCover, coverVideoId);
     sourceLanguage = key;
@@ -484,6 +606,7 @@ async function transcribe(blob, track, coverVideoId, captureDescription, languag
     });
     status('Transcripción lista. Reproduce la grabación en el karaoke.');
     await translateMissingLines();
+    await syncLyrics();
   } catch (error) {
     status(error.message);
     $('#transcriptionError').textContent = error.message;
@@ -498,13 +621,14 @@ async function transcribe(blob, track, coverVideoId, captureDescription, languag
 
 retryTranscription.addEventListener('click', () => {
   if (busy || capture || !pendingTranscription) return;
-  const { blob, track, coverVideoId, captureDescription, language } = pendingTranscription;
-  void transcribe(blob, track, coverVideoId, captureDescription, language);
+  const { blob, track, coverVideoId, captureDescription, language, reference } = pendingTranscription;
+  void transcribe(blob, track, coverVideoId, captureDescription, language, reference);
 });
 
 async function startCapture(mode) {
   if (busy || capture || !youtubeReady) return;
   const id = sessionVideoId;
+  const language = $('#sourceLanguage').value;
   const fullTrack = mode === 'full';
   if (fullTrack && youtubePlayer.getDuration() > maxAudioSeconds) {
     status('La canción supera los 8 minutos de esta app. Usa «Transcribir fragmento» para procesarla por partes.');
@@ -519,6 +643,7 @@ async function startCapture(mode) {
   updateControls();
   try {
     pause();
+    const offset = fullTrack || youtubePlayer.getPlayerState() === 0 ? 0 : youtubePlayer.getCurrentTime() || 0;
     stream = await navigator.mediaDevices.getDisplayMedia({
       video: { displaySurface: 'browser' },
       audio: { suppressLocalAudioPlayback: false },
@@ -553,7 +678,8 @@ async function startCapture(mode) {
         return;
       }
       const description = complete ? 'Video completo transcrito' : 'Fragmento transcrito';
-      void transcribe(new Blob(chunks, { type: recorder.mimeType }), videoTitle(id), id, description);
+      const reference = { key: `yt-${id}`, coverage: complete ? 'full' : 'partial', offset };
+      void transcribe(new Blob(chunks, { type: recorder.mimeType }), videoTitle(id), id, description, language, reference);
     };
     stream.getTracks().forEach(track => track.addEventListener('ended', () => {
       if (recorder.state !== 'inactive') recorder.stop();
@@ -563,10 +689,8 @@ async function startCapture(mode) {
       if (recorder.state !== 'inactive') recorder.stop();
     }, (maxAudioSeconds - 1) * 1000);
     capture = recorder;
-    if (fullTrack) {
-      youtubePlayer.setPlaybackRate(1);
-      youtubePlayer.seekTo(0, true);
-    }
+    youtubePlayer.setPlaybackRate(1);
+    if (fullTrack) youtubePlayer.seekTo(0, true);
     status(fullTrack
       ? 'Grabando desde el inicio. La captura se cierra al terminar el video o al llegar a 8 minutos.'
       : 'Grabando desde este punto. Pulsa «Terminar y transcribir» donde quieras cortar.');
@@ -609,7 +733,7 @@ analyze.addEventListener('click', () => {
     return;
   }
   const file = $('#audioFile').files[0];
-  if (file) { void transcribe(file, file.name); return; }
+  if (file) { void prepareAudioFile(file); return; }
   const id = videoId($('#youtubeUrl').value);
   if (!id) { status('Introduce un enlace válido de YouTube.'); return; }
   openYouTubeVideo(id);
@@ -619,7 +743,10 @@ translateButton.addEventListener('click', async () => {
   if (busy || capture) return;
   busy = true;
   updateControls();
-  try { await translateMissingLines(); }
+  try {
+    await translateMissingLines();
+    await syncLyrics();
+  }
   finally {
     busy = false;
     updateControls();
@@ -743,7 +870,7 @@ player.addEventListener('pause', stopTimer);
 player.addEventListener('ended', stopTimer);
 player.addEventListener('seeked', () => { if (player.hasAttribute('src')) tick(); });
 player.addEventListener('loadedmetadata', () => {
-  if (youtubeSession && Number.isFinite(player.duration)) state.audioDuration = player.duration;
+  if (Number.isFinite(player.duration)) state.audioDuration = player.duration;
   if (player.hasAttribute('src')) tick();
 });
 $('#speedSelect').addEventListener('change', event => {
