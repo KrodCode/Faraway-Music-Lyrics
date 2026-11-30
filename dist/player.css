@@ -12,6 +12,9 @@
 .audio-karaoke a { color: var(--mint); font-size: 13px; }
 .audio-karaoke p { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
 .audio-karaoke p:empty { display: none; }
+.karaoke-save { text-align: center; padding: 12px 20px 0; }
+.karaoke-save p { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+.karaoke-save p:empty { display: none; }
 .lyric-row [contenteditable]:empty::before { content: 'Por completar'; color: var(--muted); }
 .primary:disabled, .ghost:disabled { opacity: .55; cursor: wait; }
 .video-karaoke { padding: 20px 26px 0; }

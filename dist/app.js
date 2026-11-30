@@ -1,4 +1,5 @@
 import { maxLineLength, maxLyricLines, parseTimedLyrics } from './timed-lyrics.js';
+import { getSavedSong, saveSong } from './karaoke-library.js';
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -14,6 +15,7 @@ const analyze = $('#analyzeBtn');
 const translateButton = $('#translateBtn');
 const captureVideo = $('#captureVideo');
 const useFarAway = $('#useFarAway');
+const saveKaraokeButton = $('#saveKaraoke');
 const farAwayId = 'ktOBRgCkvpo';
 const farAwayCover = $('#farAwayCover');
 const playerCover = $('#playerCover');
@@ -28,6 +30,8 @@ let youtubeApi;
 let youtubeReady = false;
 let youtubeSession = false;
 let sessionVideoId;
+let sessionAudioBlob;
+let sessionTitle;
 
 const state = {
   mode: 'link', lang: 'dual', lines: [], index: 0, playing: false, timer: null, elapsed: 0, secondsPerLine: 3.4,
@@ -90,7 +94,12 @@ $('#useTimedLyrics').addEventListener('click', async () => {
   if (!rows.some(line => line.en || line.es)) { status('El archivo LRC necesita letra y marcas como [00:27.00].'); return; }
   sourceLanguage = language;
   useYouTubeVideo(id, rows);
-  renderResults({ track: file.name.replace(/\.lrc$/i, ''), meta: 'Letra sincronizada importada desde un archivo LRC' });
+  selectKaraokeLanguage('dual');
+  renderResults({
+    track: id === farAwayId ? videoTitle(id) : file.name.replace(/\.lrc$/i, ''),
+    meta: 'Letra sincronizada importada desde un archivo LRC',
+    showKaraoke: true
+  });
 });
 
 function rowsFromText(text, language){
@@ -98,6 +107,7 @@ function rowsFromText(text, language){
 }
 
 function renderResults({track='Sesión sin título',meta='Fuente: letra pegada · Borrador local',notice=false, showKaraoke=false}={}){
+  sessionTitle = track;
   $('#trackName').textContent=track; $('#trackMeta').textContent=meta; $('#playerTitle').textContent=track.toUpperCase();
   $('#translationStatus').textContent = '';
   $('#karaokeTranslationStatus').textContent = '';
@@ -115,6 +125,7 @@ function renderResults({track='Sesión sin título',meta='Fuente: letra pegada �
     if (hasMediaClock()) tick(); else renderStage();
   }));
   $('#result').classList.remove('hidden');
+  updateControls();
   resetKaraoke();
   $(showKaraoke ? '#karaokePlayer' : '#result').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -167,8 +178,38 @@ for (const cover of [farAwayCover, playerCover]) {
 }
 setTrackCover(farAwayCover, farAwayId);
 
-function openYouTubeVideo(id) {
-  if (id !== sessionVideoId || !youtubeReady || player.hasAttribute('src')) useYouTubeVideo(id);
+async function openYouTubeVideo(id) {
+  if (busy || capture) return;
+  if (id === sessionVideoId && state.lines.length) {
+    $('#karaokePlayer').scrollIntoView({ behavior: 'smooth' });
+    return;
+  }
+  busy = true;
+  updateControls();
+  let saved;
+  try {
+    saved = await getSavedSong(id);
+  } catch {
+    // Playback still works when the browser disallows local storage.
+  } finally {
+    busy = false;
+    updateControls();
+  }
+  if (saved) {
+    sourceLanguage = saved.sourceLanguage;
+    selectKaraokeLanguage('dual');
+    if (saved.audio) {
+      setSessionAudio(saved.audio, saved.duration);
+      sessionVideoId = id;
+      setTrackCover(playerCover, id);
+      state.lines = saved.lines;
+    } else {
+      useYouTubeVideo(id, saved.lines);
+    }
+    renderResults({ track: saved.track, meta: 'Karaoke guardado en este dispositivo', showKaraoke: true });
+    return;
+  }
+  if (id !== sessionVideoId || !youtubeReady) useYouTubeVideo(id);
   $('#karaoke').scrollIntoView({ behavior: 'smooth' });
 }
 
@@ -176,6 +217,9 @@ function updateControls() {
   analyze.disabled = busy;
   translateButton.disabled = busy || Boolean(capture);
   useFarAway.disabled = busy || Boolean(capture);
+  const canSave = Boolean(sessionVideoId && state.lines.length);
+  $('#karaokeSave').classList.toggle('hidden', !canSave);
+  saveKaraokeButton.disabled = busy || Boolean(capture) || !canSave;
   captureVideo.disabled = busy || (!capture && !youtubeReady);
   captureVideo.textContent = capture ? 'Terminar y transcribir' : 'Transcribir este video';
   $('#useTimedLyrics').disabled = busy || Boolean(capture);
@@ -196,7 +240,10 @@ function status(message) {
 
 function setSessionAudio(blob, duration = 0, keepYouTubeSession = false) {
   pause();
+  sessionAudioBlob = blob;
+  $('#saveKaraokeStatus').textContent = '';
   if (!keepYouTubeSession) {
+    sessionVideoId = undefined;
     youtubeSession = false;
     youtubeReady = false;
     youtubePlayer?.destroy();
@@ -216,6 +263,25 @@ function setSessionAudio(blob, duration = 0, keepYouTubeSession = false) {
   player.load();
   player.playbackRate = Number($('#speedSelect').value);
 }
+
+saveKaraokeButton.addEventListener('click', async () => {
+  if (busy || capture || !sessionVideoId || !state.lines.length) return;
+  const id = sessionVideoId;
+  const message = $('#saveKaraokeStatus');
+  saveKaraokeButton.disabled = true;
+  message.textContent = 'Guardando en este dispositivo…';
+  try {
+    await saveSong({
+      videoId: id, track: sessionTitle, sourceLanguage,
+      lines: state.lines, audio: sessionAudioBlob, duration: state.audioDuration
+    });
+    if (sessionVideoId === id) message.textContent = 'Guardado. La próxima vez se abrirá con «Usar».';
+  } catch {
+    if (sessionVideoId === id) message.textContent = 'No se pudo guardar. Comprueba el almacenamiento del navegador.';
+  } finally {
+    updateControls();
+  }
+});
 
 function getYouTubeApi() {
   if (window.YT?.Player) return Promise.resolve(window.YT);
@@ -399,6 +465,7 @@ async function transcribe(blob, track, coverVideoId) {
     }));
     if (!rows.length) throw new Error('El modelo no encontró palabras claras en este audio.');
     setSessionAudio(playback, duration);
+    sessionVideoId = coverVideoId;
     setTrackCover(playerCover, coverVideoId);
     sourceLanguage = key;
     state.lines = rows;

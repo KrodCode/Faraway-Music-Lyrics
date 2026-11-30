@@ -7,6 +7,7 @@ App web de transcripción, traducción inglés/español y karaoke. El navegador 
 - Ejecuta `node preview.mjs` y abre http://127.0.0.1:4173.
 - Pega un enlace de YouTube y pulsa **Usar video de YouTube** para abrir el reproductor dentro de la app. En Chrome o Edge de escritorio, **Transcribir este video** pide permiso para compartir el audio de la misma pestaña. La grabación se procesa al terminar y puede reproducirse con la letra en inglés y español. También puedes elegir un archivo de audio.
 - Para sincronizar un video de YouTube con una letra propia, pega su enlace, carga un archivo LRC y abre el karaoke. Usa el mismo tiempo de inicio que en el video. Puedes añadir una traducción después de `|` en cada línea.
+- Para reutilizar una sesión, pulsa **Guardar karaoke en este dispositivo**. Al usar de nuevo el mismo enlace, se abren la letra y el audio disponible desde el almacenamiento del navegador. El archivo LRC se guarda asociado al enlace y usa el reproductor de YouTube como reloj. Los guardados no se comparten entre dispositivos.
 - La app incluye un `vercel.json` que publica `dist/` directamente, sin paso de compilación.
 
 ## Seguridad y contribuciones
