@@ -2,6 +2,7 @@
 .audio-tools a { justify-self: start; text-decoration: none; }
 .audio-tools label, .audio-tools p, #translationStatus { margin: 0; }
 .audio-tools input { max-width: 100%; }
+.recognized-hint button:disabled { opacity: .55; cursor: default; }
 .audio-tools #audioStatus, #translationStatus { color: var(--mint); font-size: 13px; }
 #translationStatus:not(:empty), #sessionAudio { margin-top: 20px; }
 #sessionAudio { display: block; width: min(100%, 520px); }

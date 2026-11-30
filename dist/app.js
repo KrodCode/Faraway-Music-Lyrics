@@ -6,6 +6,8 @@ const player = $('#sessionAudio');
 const analyze = $('#analyzeBtn');
 const translateButton = $('#translateBtn');
 const captureVideo = $('#captureVideo');
+const useFarAway = $('#useFarAway');
+const farAwayId = 'ktOBRgCkvpo';
 const maxAudioBytes = 32 * 1024 * 1024;
 const maxAudioSeconds = 8 * 60;
 const maxLrcBytes = 128 * 1024;
@@ -51,6 +53,12 @@ $('#lyricsInput').addEventListener('input', e=>{
   $('#lineCount').textContent=`${count} ${count===1?'línea':'líneas'}`;
 });
 $('#clearUrl').addEventListener('click',()=>{$('#youtubeUrl').value='';$('#youtubeUrl').focus()});
+useFarAway.addEventListener('click', () => {
+  if (busy || capture) return;
+  $('#youtubeUrl').value = `https://www.youtube.com/watch?v=${farAwayId}`;
+  $('#sourceLanguage').value = 'en';
+  openYouTubeVideo(farAwayId);
+});
 $('#useTimedLyrics').addEventListener('click', async () => {
   if (busy || capture) return;
   const id = videoId($('#youtubeUrl').value);
@@ -122,7 +130,7 @@ function useYouTubeVideo(id, lines = []) {
   $('#videoKaraoke').classList.remove('hidden');
   $('#captureStatus').textContent = '';
   $('#result').classList.add('hidden');
-  $('#playerTitle').textContent = 'Video de YouTube';
+  $('#playerTitle').textContent = videoTitle(id);
   state.index = 0;
   state.elapsed = 0;
   updateControls();
@@ -130,9 +138,19 @@ function useYouTubeVideo(id, lines = []) {
   void loadYouTube();
 }
 
+function videoTitle(id) {
+  return id === farAwayId ? 'ASHWIN — FAR AWAY' : 'Video de YouTube';
+}
+
+function openYouTubeVideo(id) {
+  if (id !== sessionVideoId || !youtubeReady || player.hasAttribute('src')) useYouTubeVideo(id);
+  $('#karaoke').scrollIntoView({ behavior: 'smooth' });
+}
+
 function updateControls() {
   analyze.disabled = busy;
   translateButton.disabled = busy || Boolean(capture);
+  useFarAway.disabled = busy || Boolean(capture);
   captureVideo.disabled = busy || (!capture && !youtubeReady);
   captureVideo.textContent = capture ? 'Terminar y transcribir' : 'Transcribir este video';
   $('#useTimedLyrics').disabled = busy || Boolean(capture);
@@ -370,6 +388,7 @@ async function transcribe(blob, track) {
 
 async function startCapture() {
   if (busy || !youtubeReady) return;
+  const track = videoTitle(sessionVideoId);
   if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder) {
     status('Abre esta página en Chrome o Edge de escritorio o elige un archivo de audio.');
     return;
@@ -411,7 +430,7 @@ async function startCapture() {
         updateControls();
         return;
       }
-      void transcribe(new Blob(chunks, { type: recorder.mimeType }), 'Audio de YouTube');
+      void transcribe(new Blob(chunks, { type: recorder.mimeType }), track);
     };
     stream.getTracks().forEach(track => track.addEventListener('ended', () => {
       if (recorder.state !== 'inactive') recorder.stop();
@@ -463,8 +482,7 @@ analyze.addEventListener('click', () => {
   if (file) { void transcribe(file, file.name); return; }
   const id = videoId($('#youtubeUrl').value);
   if (!id) { status('Introduce un enlace válido de YouTube.'); return; }
-  if (id !== sessionVideoId || !youtubeReady || player.hasAttribute('src')) useYouTubeVideo(id);
-  $('#karaoke').scrollIntoView({ behavior: 'smooth' });
+  openYouTubeVideo(id);
 });
 
 translateButton.addEventListener('click', async () => {
