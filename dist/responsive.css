@@ -12,6 +12,12 @@
   padding-block: clamp(44px, 7vw, 108px);
 }
 
+.hero::before {
+  width: min(700px, 100%);
+  right: 0;
+  background: radial-gradient(circle at right center, rgba(72, 255, 149, .12), transparent 66%);
+}
+
 .topbar {
   padding-inline: max(var(--page-gutter), env(safe-area-inset-left))
                   max(var(--page-gutter), env(safe-area-inset-right));
