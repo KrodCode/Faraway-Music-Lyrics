@@ -7,10 +7,9 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 const player = $('#sessionAudio');
 const karaokeStage = $('#lyricsStage');
 const displayedLines = {
-  past: karaokeStage.querySelector('.past'),
   current: karaokeStage.querySelector('.current'),
   translation: karaokeStage.querySelector('.translation'),
-  next: karaokeStage.querySelector('.next')
+  message: karaokeStage.querySelector('.lyric-message')
 };
 const analyze = $('#analyzeBtn');
 const translateButton = $('#translateBtn');
@@ -793,28 +792,34 @@ $('#loadDemo').addEventListener('click',loadDemo);
 $('#editBtn').addEventListener('click',()=>{$('#studio').scrollIntoView({behavior:'smooth'});$('.tab[data-tab="lyrics"]').click()});
 $('#startKaraoke').addEventListener('click',()=>{$('#karaoke').scrollIntoView({behavior:'smooth'});setTimeout(()=>$('#playBtn').focus(),500)});
 
-function showLyrics({ past = '', current, translation = '', next = '' }) {
-  const text = { past, current, translation, next };
+function showLyrics({ current = '', translation = '', message = '', language = 'en' }) {
+  const text = { current, translation, message };
   for (const key of Object.keys(text)) {
     const line = displayedLines[key];
     if (line.textContent !== text[key]) line.textContent = text[key];
+    const hide = !text[key];
+    if (line.hidden !== hide) line.hidden = hide;
   }
+  if (displayedLines.current.lang !== language) displayedLines.current.lang = language;
   displayedLines.current.classList.toggle('long-line', current.length > 100);
-  displayedLines.translation.hidden = !translation;
 }
 
 function renderStage(){
   const language = state.lang === 'es' ? 'es' : 'en';
   const i = Math.max(0, Math.min(state.index, state.lines.length - 1));
-  const current = state.lines[i];
-  const next = state.lines[i + 1];
-  const placeholder = youtubeSession ? 'Transcribe la canción o un fragmento para ver la letra' : 'Todavía no hay letra cargada';
-  showLyrics({
-    past: state.lines[i - 1]?.[language],
-    current: current ? current[language] || 'Texto pendiente' : placeholder,
-    translation: state.lang === 'dual' ? current?.es : '',
-    next: !youtubeSession || Number.isFinite(next?.start) ? next?.[language] : ''
-  });
+  const line = state.lines[i];
+  if (!line) {
+    showLyrics({
+      message: youtubeSession ? 'Transcribe la canción para ver la letra' : 'Todavía no hay letra cargada'
+    });
+  } else {
+    const current = line[language];
+    const translation = state.lang === 'dual' ? line.es : '';
+    showLyrics({
+      current, translation, language,
+      message: current || translation ? '' : 'Línea pendiente de traducción'
+    });
+  }
   updateTimeline();
 }
 function updateTimeline() {
@@ -843,9 +848,9 @@ function tick(){
   state.index=nextIndex; renderStage();
 }
 function renderGap() {
-  const next = youtubeSession && state.elapsed >= state.lines.at(-1)?.end
-    ? 'El resto de la letra todavía no tiene marcas de tiempo.' : '';
-  showLyrics({ current: '♪', next });
+  const message = youtubeSession && state.elapsed >= state.lines.at(-1)?.end
+    ? 'No hay más letra sincronizada.' : 'Sin letra en este tramo';
+  showLyrics({ message });
   updateTimeline();
 }
 function startTimer() {

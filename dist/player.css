@@ -29,5 +29,14 @@
 .capture-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .video-actions button:disabled { opacity: .55; cursor: default; }
 .video-actions #captureStatus { color: var(--mint); }
+.lyrics-stage {
+  align-items: center;
+  gap: clamp(12px, 2vw, 20px);
+  min-height: clamp(230px, 38vh, 360px);
+}
+.lyrics-stage p { margin: 0; }
 .lyrics-stage .current, .lyrics-stage .translation { overflow-wrap: anywhere; }
-.lyrics-stage .current.long-line { font-size: clamp(20px, 3vw, 34px); }
+.lyrics-stage .current { inline-size: min(100%, 34ch); line-height: 1.23; text-wrap: balance; }
+.lyrics-stage .current.long-line { font-size: clamp(20px, 3vw, 34px); text-wrap: pretty; }
+.lyrics-stage .translation { inline-size: min(100%, 44ch); line-height: 1.4; text-wrap: pretty; }
+.lyrics-stage .lyric-message { color: var(--muted); font-size: clamp(13px, 2vw, 16px); }
